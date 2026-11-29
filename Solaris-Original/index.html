@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111b28">
+  <link rel="icon" href="data:,">
+  <title>Solaris Material Lab</title>
+  <link rel="stylesheet" href="src/style.css">
+</head>
+<body>
+  <div id="backdrop" aria-hidden="true"></div>
+  <canvas id="scene" aria-hidden="true"></canvas>
+  <aside class="lab" aria-labelledby="title">
+    <header>
+      <p class="lab-name">Solaris Material Lab</p>
+      <h1 id="title">Living glass</h1>
+      <p class="instructions">Hover or press an icon to shape the glass. Drag the dock by its edges.</p>
+    </header>
+    <label class="atmosphere">Backdrop
+      <select id="world">
+        <option value="euphoria">Euphoria · Twilight</option>
+        <option value="aurora">Aurora · Dawn</option>
+        <option value="radiance">Radiance · Day</option>
+        <option value="nocturne">Nocturne · Night</option>
+        <option value="grid">Optical test grid</option>
+      </select>
+    </label>
+    <div id="sliders"></div>
+    <div class="actions">
+      <button id="merge" type="button" aria-pressed="false">Lift lobe</button>
+      <button id="pause" type="button" aria-pressed="false">Reduce motion</button>
+      <button id="reset" type="button">Reset</button>
+    </div>
+    <footer><span id="status" role="status">Starting renderer…</span></footer>
+  </aside>
+  <nav id="dock" aria-label="Prototype dock"></nav>
+  <output id="message" aria-live="polite"></output>
+  <script type="module" src="src/main.mjs"></script>
+</body>
+</html>

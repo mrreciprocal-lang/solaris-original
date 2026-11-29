@@ -157,3 +157,13 @@ button { color: inherit; font: inherit; cursor: pointer; }
   .dock-control { height: 54px; }
   #message { bottom: 7px; }
 }
+
+/* Plop study: leave real hit targets fixed; only visible contents move. */
+#dock { bottom: 50px; }
+.dock-control .glyph,.dock-control .dock-label { translate: var(--neighbor, 0px) 0; scale: var(--squish,1) 1; }
+.plop-origin > * { visibility: hidden; }
+#plop-face { position:fixed; z-index:2; pointer-events:none; display:grid; justify-items:center; gap:3px; transform:translate(-50%,-50%); text-shadow:0 1px 3px #130e2e,0 0 6px #24143a; }
+#plop-face .glyph { background:none; border:none; box-shadow:none; }
+#plop-face .glyph svg { width:90%; height:90%; }
+#plop-face .dock-label {font-size:12px;}
+

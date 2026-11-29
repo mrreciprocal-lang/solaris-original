@@ -1,4 +1,5 @@
 import {spring, clamp} from './physics.mjs';
+import {plopPose, PLOP_DURATION} from './plop.mjs';
 
 const byId = id => document.getElementById(id);
 const canvas = byId('scene');
@@ -69,11 +70,48 @@ let lastFrame = 0;
 let draws = 0;
 let callbacks = 0;
 let surfacePixels = 0;
+let plop = null;
+let plopTime = 0;
+let pose = null;
+const stage = document.createElement('div');
+stage.id = 'plop-face';
+stage.setAttribute('aria-hidden','true');
+document.body.append(stage);
+function clearPlop() {
+  plop=null; pose=null; plopTime=0; stage.replaceChildren();
+  for(const b of buttons) { b.classList.remove('plop-origin'); b.style.removeProperty('--neighbor'); b.style.removeProperty('--squish'); }
+}
+function beginPlop(i) {
+  if(reduced || !renderer?.ready) return;
+  if(plop===i && plopTime>=.89) { clearPlop(); invalidate(); return; }
+  clearPlop(); plop=i; plopTime=0;
+  const b=buttons[i]; stage.innerHTML=b.innerHTML.replaceAll(`icon${i}`,`plopIcon${i}`);
+  stage.style.setProperty('--icon-color', b.style.getPropertyValue('--icon-color'));
+  b.classList.add('plop-origin');
+  invalidate();
+}
+function applyPose() {
+  if(plop===null || !pose) return;
+  const [dx,y,rx,ry,neck,push,asym]=pose;
+  const scale=Math.min(1,geometry.half[0]/265,(geometry.origin[1]+geometry.half[1]+64-12)/64);
+  const anchor=geometry.anchors[plop];
+  const sx=clamp(dx*scale,-geometry.half[0]+rx*scale-anchor,geometry.half[0]-rx*scale-anchor);
+  pose=[sx,y*scale,rx*scale,ry*scale,neck*scale,push*scale,asym];
+  stage.style.left=`${geometry.centerX+anchor+sx}px`;
+  stage.style.top=`${innerHeight-geometry.origin[1]-geometry.half[1]-64-pose[1]}px`;
+  stage.style.transform=`translate(-50%,-50%) scale(${clamp(ry*scale/27,.74,1.22)})`;
+  for(let i=0;i<buttons.length;i++) {
+    const d=i-plop; const shift=d===0?0:Math.sign(d)*pose[5]*Math.exp(-Math.max(0,Math.abs(d)-1)*.85);
+    buttons[i].style.setProperty('--neighbor',`${shift}px`);
+    buttons[i].style.setProperty('--squish',String(d===0?1:1-Math.min(.24,Math.abs(shift)/180)));
+  }
+}
 
 const buttons = icons.map(([name, color, paths], i) => {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'dock-control';
+  button.setAttribute('aria-label', name);
   button.style.setProperty('--icon-color', color);
   button.innerHTML = `<span class="glyph"><svg viewBox="0 0 40 40" aria-hidden="true">
     <defs><linearGradient id="icon${i}" x1="16%" y1="0%" x2="68%" y2="100%">
@@ -85,7 +123,7 @@ const buttons = icons.map(([name, color, paths], i) => {
   button.addEventListener('click', () => {
     lastAnchor = i;
     byId('message').textContent = `${name} selected`;
-    if (!reduced) impulse.v = Math.min(33, impulse.v + 30);
+    if (!reduced) { impulse.v = Math.min(33, impulse.v + 30); beginPlop(i); }
     invalidate();
   });
   button.addEventListener('focus', () => {
@@ -143,12 +181,14 @@ function setPressed(button) {
 
 function setReduced(value) {
   reduced = value;
+  if(value) clearPlop();
   document.body.classList.toggle('reduce-motion', value);
   byId('pause').setAttribute('aria-pressed', String(value));
   invalidate();
 }
 
 function setLift(value) {
+  if(value) clearPlop();
   if (value && lift.x < .015) lobeAnchor = lastAnchor;
   lifted = value;
   byId('merge').setAttribute('aria-pressed', String(value));
@@ -170,6 +210,7 @@ byId('reset').onclick = () => {
     input.value = defaults[key];
     input.oninput();
   }
+  clearPlop();
   dragOffset = 0;
   dock.style.setProperty('--drag-x', '0px');
   setLift(false);
@@ -303,7 +344,7 @@ function initialize() {
   for (const key of [
     'World', 'View', 'Origin', 'Pixel', 'Cover', 'Half', 'Aim', 'Hover', 'Press',
     'Impulse', 'LobeX', 'Lobe', 'Thickness', 'Refraction', 'Tint', 'Iridescence',
-    'Tension', 'Weight', 'Color',
+    'Tension', 'Weight', 'Color', 'Plop', 'PlopShape', 'PlopExtra',
   ]) locations[key] = gl.getUniformLocation(program, 'u' + key);
   const texture = gl.createTexture();
   gl.activeTexture(gl.TEXTURE0);
@@ -407,9 +448,9 @@ function layout() {
   const centerX = r.left + r.width * .5;
   const centerY = r.top + r.height * .5;
   const left = centerX - half[0] - 43;
-  const bottom = centerY + half[1] + 39;
+  const bottom = centerY + half[1] + 64;
   const width = Math.ceil(2 * half[0] + 86);
-  const height = Math.ceil(half[1] + 184);
+  const height = Math.ceil(half[1] + 209);
   const dpr = Math.min(devicePixelRatio, 1.75);
   const pixelWidth = Math.round(width * dpr);
   const pixelHeight = Math.round(height * dpr);
@@ -448,8 +489,7 @@ function draw(amount) {
   const {locations} = renderer;
   const float = (key, value) => gl.uniform1f(locations[key], value);
   const vector = (key, x, y) => gl.uniform2f(locations[key], x, y);
-  const rows = Math.min(canvas.height, Math.ceil((2 * geometry.half[1] + 79 +
-    89 * Math.max(0, amount)) / geometry.pixel[1]));
+  const rows = canvas.height;
   gl.viewport(0, 0, canvas.width, canvas.height);
   // Clear previously occupied pixels even when the lobe has moved back into the dock.
   gl.disable(gl.SCISSOR_TEST);
@@ -467,6 +507,10 @@ function draw(amount) {
   float('Impulse', clamp(impulse.x, -.28, .68));
   float('Lobe', amount);
   float('LobeX', geometry.anchors[lobeAnchor]);
+  float('Plop', plop===null?0:1);
+  const v=pose??[0,0,0,0,0,0,0];
+  gl.uniform4f(locations.PlopShape, (plop===null?0:geometry.anchors[plop])+v[0],v[1],v[2],v[3]);
+  gl.uniform4f(locations.PlopExtra, plop===null?0:geometry.anchors[plop],v[4],v[5],v[6]);
   for (const key of materialUniforms) float(key, settings[key.toLowerCase()]);
   gl.uniform3fv(locations.Color, worlds[sceneData.name]);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -495,15 +539,20 @@ function frame(now) {
   const lifting = step(lift, lifted ? 1 : 0, dt, {
     frequency: response.frequency * .66, damping: response.damping + .05,
   });
+  if(plop!==null) {
+    plopTime=Math.min(PLOP_DURATION,plopTime+dt);
+    pose=plopPose(plopTime,settings.bounce,settings.weight);
+    applyPose();
+  }
   draw(clamp(lift.x, 0, 1.12));
   dirty = false;
-  if (scrolling || hovering || pressing || pulsing || lifting) wake();
+  if (scrolling || hovering || pressing || pulsing || lifting || (plop!==null && plopTime<PLOP_DURATION)) wake();
   else lastFrame = 0;
 }
 
 window.__solarisDiagnostics = Object.freeze({
   snapshot: () => ({draws, callbacks, surfacePixels, pending: Boolean(frameId), dirty,
-    hover: hover.x, press: press.x, lift: lift.x, ready: Boolean(renderer?.ready)}),
+    hover: hover.x, press: press.x, lift: lift.x, plop, plopTime, pose, ready: Boolean(renderer?.ready)}),
 });
 
 document.body.classList.add('fallback');
